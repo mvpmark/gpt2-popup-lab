@@ -1,0 +1,11 @@
+{
+  "name": "gptstudio",
+  "private": true,
+  "scripts": {
+    "build": "esbuild engine.js --bundle --minify --outfile=../book/models.js"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.9",
+    "three": "^0.180.0"
+  }
+}

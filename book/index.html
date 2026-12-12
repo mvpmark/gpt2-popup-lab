@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4e3c9">
+  <meta name="description" content="用十个 3D 互动实验读懂 GPT-2，亲手体验下一个词预测、解码器堆栈、自注意力和 Top-k 采样。">
+  <meta property="og:title" content="GPT-2 立体实验室 · GPT-2 Pop-Up Lab">
+  <meta property="og:type" content="website">
+  <title>GPT-2 立体实验室 · GPT-2 Pop-Up Lab</title>
+  <link rel="preload" href="assets/elite.ttf" as="font" crossorigin>
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+  <header>
+    <button class="brand" title="重播开书动画"><img alt="" src="assets/icon.svg">图解 GPT-2</button>
+    <div class="tools">
+      <button id="contents"><i data-icon="list"></i>目录</button>
+      <button id="sound"></button>
+      <button id="fullscreen"></button>
+    </div>
+  </header>
+  <template id="hardcover">
+    <div class="case" aria-hidden="true">
+      <div class="cloth">
+        <div class="foil">
+          <small>THE ILLUSTRATED</small>
+          <strong>图解 GPT-2</strong>
+          <svg viewBox="0 0 260 232" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="130" cy="116" r="106" stroke-dasharray="1 5"/>
+            <circle cx="130" cy="116" r="99"/>
+            <path d="m130 50 73 34-73 34-73-34z M57 84v10l73 34 73-34V84m-73 34v10m-58-26-15 7 73 34 73-34-15-7m-131 7v10l73 34 73-34v-10m-73 34v10m-58-26-15 7 73 34 73-34-15-7m-131 7v10l73 34 73-34v-10m-73 34v10"/>
+            <path d="M92 68l73 33m-54-42 73 33M74 76l73 33M92 100l73-33m-54 42 73-33M74 92l73-33" stroke-width=".8"/>
+            <g fill="currentColor"><circle cx="130" cy="84" r="5"/><circle cx="130" cy="26" r="3"/><circle cx="130" cy="204" r="3"/><path d="M11 111l6 6-6 6-6-6zm238 0 6 6-6 6-6-6z"/></g>
+          </svg>
+          <div>语言模型互动读本</div>
+        </div>
+      </div>
+    </div>
+  </template>
+  <main>
+    <div class="spread">
+      <div class="binding" aria-hidden="true"></div>
+      <div class="ribbon" aria-hidden="true"></div>
+      <article class="left">
+        <div id="chapter"></div>
+        <div id="controls"></div>
+        <div class="folio"><span id="leftNumber"></span></div>
+      </article>
+      <article class="right">
+        <div id="illustration"></div>
+        <div id="caption"></div>
+        <div class="folio"><span id="rightNumber"></span></div>
+      </article>
+    </div>
+  </main>
+  <footer>
+    <nav aria-label="翻页">
+      <button id="prev"><i data-icon="left"></i><span>上一章</span></button>
+      <div id="dots"></div>
+      <button id="next"><span>下一章</span><i data-icon="right"></i></button>
+    </nav>
+  </footer>
+  <dialog aria-labelledby="dialogTitle"><button id="close" aria-label="关闭"><i data-icon="x"></i></button><div id="panel"></div></dialog>
+  <script src="models.js"></script>
+  <script src="lessons.js"></script>
+  <script src="book.js"></script>
+</body>
+</html>
