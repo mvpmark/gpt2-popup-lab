@@ -2,6 +2,10 @@ const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)]
 const pad = (n) => String(n).padStart(2, '0')
 const paths = {
+  play: 'M6 3L21 12 6 21Z',
+  stop: 'M6 6H18V18H6Z',
+  zoom: 'M15.5 15.5 21 21M10 6.5V13.5M6.5 10H13.5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+  out: 'M15.5 15.5 21 21M6.5 10H13.5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
   list: 'M8 5h13M8 12h13M8 19h13M3 5h.6M3 12h.6M3 19h.6',
   left: 'M15 5l-7 7 7 7',
   right: 'M9 5l7 7-7 7',
@@ -72,7 +76,8 @@ function play(kind) {
   for (let i = 0; i < samples.length; i++) {
     const x = i / samples.length
     samples[i] =
-      (Math.random() * 2 - 1) * (kind === 'page' ? Math.sin(x * Math.PI) ** 2 * 0.125 : Math.exp(-6 * x) * 0.27)
+      (Math.random() * 2 - 1) *
+      (kind === 'page' ? Math.sin(x * Math.PI) ** 2 * 0.125 : Math.exp(-6 * x) * 0.27)
   }
   const src = audio.createBufferSource(),
     filter = audio.createBiquadFilter()
@@ -135,26 +140,11 @@ let chapter = 0,
 const mobile = matchMedia('(max-width:1024px) and (orientation:portrait), (max-width:600px)')
 const underline =
   '<svg viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M2 8Q76 -1 198 5Q122 3 36 9L4 10Z" fill="#d26336"/><path d="M13 10Q104 2 184 7" stroke="#da6835" fill="none"/></svg>'
-const dots = $('#dots')
-dots.innerHTML = lessons
-  .map(
-    (l, i) =>
-      '<button title="' +
-      pad(i + 1) +
-      ' ' +
-      l[1].replaceAll('|', '') +
-      '" aria-label="第' +
-      (i + 1) +
-      '章 ' +
-      l[1].replaceAll('|', '') +
-      '"></button>',
-  )
-  .join('')
-;[...dots.children].forEach((el, i) => (el.onclick = () => openPage(i)))
 function openPage(n, initial = false) {
   if (n < 0 || n >= lessons.length || (!initial && n === chapter)) return
   endIntro()
   stopDemo()
+  window.desk?.focus(false)
   const forward = n > chapter
   let leaf, hold
   $$('.flying,.stationary').forEach((el) => el.remove())
@@ -171,12 +161,17 @@ function openPage(n, initial = false) {
       hold.inert = true
       hold.setAttribute('aria-hidden', 'true')
       $('.spread').append(hold)
-      setTimeout(() => hold.remove(), 310)
-      setTimeout(() => leaf.remove(), 670)
+      setTimeout(() => hold.remove(), 398)
+      setTimeout(() => leaf.remove(), 850)
     }
     window.scrollTo(0, 0)
   }
   chapter = n
+  if (!initial && location.protocol !== 'file:') {
+    const url = new URL(location.href)
+    url.searchParams.set('chapter', n + 1)
+    history.replaceState(null, '', url)
+  }
   const [theme, title, p, q, fig] = lessons[n]
   const [start, focus, end = ''] = title.split('|')
   $('#chapter').innerHTML =
@@ -185,12 +180,9 @@ function openPage(n, initial = false) {
   $('#leftNumber').textContent = pad(n * 2 + 1)
   $('#rightNumber').textContent = pad(n * 2 + 2)
   $('#prev').disabled = n === 0
-  $('#next span').textContent = n === 9 ? '读完了' : '下一章'
-  $$('#dots button').forEach((btn, i) => {
-    if (i === n) btn.setAttribute('aria-current', 'step')
-    else btn.removeAttribute('aria-current')
-  })
-  document.title = title.replaceAll('|', '') + ' · GPT-2 立体实验室'
+  $('#current').innerHTML = '<b>' + pad(n + 1) + '</b><span>' + title.replaceAll('|', '') + '</span>'
+  $('#next').title = $('#next').ariaLabel = n === 9 ? '读完了' : '下一章'
+  document.title = title.replaceAll('|', '') + ' · 纸上 GPT-2'
   $('#controls').innerHTML =
     `<div class="lab-head"><b>${icon('tap')}${lessons[n][5]}</b><button class="reset">${icon('reset')}重置</button></div><div id="experiment"></div><button class="quiz"></button>`
   updateQuiz()
@@ -201,18 +193,18 @@ function openPage(n, initial = false) {
     experiment()
   }
   experiment()
-  if (leaf) studio.rise(0.38)
   if (leaf) {
+    studio.rise(0.78)
     leaf.appendChild(copyPage(!forward))
-    $('.spread').append(leaf)
+    window.desk.turn(leaf, forward)
   }
 }
 function copyPage(right) {
-  const page = $(right ? '.right' : '.left').cloneNode(true)
+  const page = $(right ? '.spread > .right' : '.spread > .left').cloneNode(true)
   const image = page.querySelector('canvas')
   if (image) {
     const target = image.getContext('2d')
-    target.drawImage(studio.canvas, 0, 0)
+    target.drawImage(studio.print(), 0, 0)
   }
   page.querySelectorAll('[id]').forEach((el) => {
     el.classList.add('clone-' + el.id)
@@ -235,12 +227,13 @@ function experiment() {
   else diagram(c, art)
   art.setAttribute('role', 'group')
   if (chapter) art.setAttribute('aria-label', lessons[chapter][4])
-  const demo = document.createElement('button')
+  const demo = $('#watch')
   demo.className = 'demo'
-  demo.innerHTML = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3 21 12 6 21Z"/></svg>演示'
+  demo.innerHTML =
+    '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3 21 12 6 21Z"/></svg><span>演示</span>'
   demo.title = '自动演示本章实验'
   demo.onclick = () => (demoTimer ? stopDemo() : startDemo())
-  art.querySelector('.stage-tools').prepend(demo)
+  demo.setAttribute('aria-label', demo.title)
 }
 function typewriter(c, art) {
   let picked = -1
@@ -368,11 +361,11 @@ function contents() {
   )
   $('.link').onclick = about
 }
-$('#contents').onclick = contents
+$('#contents').onclick = $('#current').onclick = contents
 function about() {
   show(
     '关于本书',
-    `<p>这本互动读本根据 Jay Alammar 的 <a href="https://jalammar.github.io/illustrated-gpt2/" target="_blank" rel="noopener">The Illustrated GPT-2</a> 进行中文改写，重新组织为十章，配有新绘图示、实验和自测。</p><p>交互形式参考 <a href="https://iamtechartist.com/every-joule/" target="_blank" rel="noopener">Techartist 的 Every Joule</a>。本书图文改编沿用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> 许可。</p><p>演示使用简化的词片段、向量和概率，没有加载 GPT-2 权重。中文例句按语义分组，实际分词可能更细。</p><p>拖动立体模型可绕它观察，双击或点方块图标复位。点“演示”可观看分步操作。用左右方向键翻页，聚焦模型后可用方向键旋转。自测进度仅保存在本机浏览器。</p><button class="link">返回目录</button>`,
+    `<p>这本互动读本根据 Jay Alammar 的 <a href="https://jalammar.github.io/illustrated-gpt2/" target="_blank" rel="noopener">The Illustrated GPT-2</a> 进行中文改写，重新组织为十章，配有新绘图示、实验和自测。</p><p>书本交互参考 <a href="https://iamtechartist.com/every-joule/" target="_blank" rel="noopener">Techartist 的 Every Joule</a> 和 <a href="https://github.com/iamtechartist/every-joule-lesson1" target="_blank" rel="noopener">第一课</a>。本书图文改编沿用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> 许可。</p><p>演示使用简化的词片段、向量和概率，没有加载 GPT-2 权重。中文例句按语义分组，实际分词可能更细。</p><p>拖动空白书页可环视整本书，滚轮翻页。拖动模型可绕它观察，双击或点方块图标复位。拖动「平面 — 立体」纸签可收起或展开插图。点“演示”可观看分步操作。用左右方向键翻页，聚焦模型后可用方向键旋转。自测进度仅保存在本机浏览器。</p><button class="link">返回目录</button>`,
   )
   $('.link').onclick = contents
 }
@@ -436,7 +429,7 @@ $('main').addEventListener(
   { passive: true },
 )
 $('main').addEventListener('touchend', (e) => {
-  if (!finger) return
+  if (!mobile.matches || !finger) return
   const dx = e.changedTouches[0].clientX - finger.clientX,
     dy = e.changedTouches[0].clientY - finger.clientY
   if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) $(dx > 0 ? '#prev' : '#next').click()
@@ -479,7 +472,7 @@ function diagram(c, art) {
       icon('arrow') +
       '</button>'
     pos = 3
-    $('input').oninput = (e) => {
+    $('#experiment input').oninput = (e) => {
       pos = Number(e.target.value)
       $('output').value = pos
       mode = 0
@@ -506,7 +499,9 @@ function diagram(c, art) {
   }
   const scores = [48, 26, 14, 8, 4]
   function draw() {
-    $$('#experiment .chip').forEach((b, i) => b.setAttribute('aria-pressed', i === (chapter === 3 ? mode : pos)))
+    $$('#experiment .chip').forEach((b, i) =>
+      b.setAttribute('aria-pressed', i === (chapter === 3 ? mode : pos)),
+    )
     let txt = '',
       i = pos
     const words = ['The', 'cat', 'sat', 'on', 'it']
@@ -604,8 +599,8 @@ function diagram(c, art) {
       } else if (chapter === 7) {
         if (j < 0) $('#experiment button').click()
         else {
-          $('input').value = j + 1
-          $('input').dispatchEvent(new Event('input'))
+          $('#experiment input').value = j + 1
+          $('#experiment input').dispatchEvent(new Event('input'))
           play('key')
         }
       } else if (chapter === 8) $('.chips button').click()
@@ -625,7 +620,8 @@ function endIntro() {
 }
 function intro() {
   endIntro()
-  studio.rise(mobile.matches ? 0 : 1.18)
+  window.desk?.focus(false)
+  studio.rise(mobile.matches ? 0.24 : 1.7)
   if (mobile.matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const book = $('.spread')
   const cover = $('#hardcover').content.firstElementChild.cloneNode(true)
@@ -633,6 +629,7 @@ function intro() {
   cover.inert = true
   book.append(cover)
   book.classList.add('opening')
+  window.desk?.reveal(1680)
   introTimer = setTimeout(endIntro, 2100)
 }
 $('.brand').onclick = () => {
@@ -650,22 +647,30 @@ $('.brand').onclick = () => {
 }
 function stopDemo() {
   clearTimeout(demoTimer)
+  if (demoTimer) {
+    studio.reset()
+    window.desk?.focus(false)
+  }
   demoTimer = null
-  const btn = $('#illustration .demo')
+  const btn = $('#watch')
   if (btn) {
     btn.classList.remove('on')
-    btn.title = '自动演示本章实验'
-    btn.innerHTML = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3 21 12 6 21Z"/></svg>演示'
+    btn.title = btn.ariaLabel = '自动演示本章实验'
+    btn.innerHTML =
+      '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3 21 12 6 21Z"/></svg><span>演示</span>'
   }
 }
 function startDemo() {
   if (!chapter && $('.complete')) experiment()
-  const btn = $('#illustration .demo')
+  const btn = $('#watch')
   studio.resume()
+  studio.lift(1)
+  window.desk?.focus(true, true)
   studio.reset()
   btn.classList.add('on')
-  btn.title = '停止演示'
-  btn.innerHTML = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 5h14v14H5Z"/></svg>停止'
+  btn.title = btn.ariaLabel = '停止演示'
+  btn.innerHTML =
+    '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 5h14v14H5Z"/></svg><span>停止</span>'
   const plans = [
     [0, 0, 1, 0],
     [1, 2, 0],
@@ -689,9 +694,10 @@ function startDemo() {
       return
     }
     const n = plans[chapter][i++]
+    studio.shot(i)
     if (chapter === 7) {
-      $('input').value = n
-      $('input').dispatchEvent(new Event('input'))
+      $('#experiment input').value = n
+      $('#experiment input').dispatchEvent(new Event('input'))
       $('#experiment button').click()
     } else if (chapter === 8) $('#experiment button').click()
     else if (chapter === 3) studio.select(n)
@@ -699,7 +705,7 @@ function startDemo() {
     else $$('#experiment .chip')[n].click()
     demoTimer = setTimeout(advance, chapter === 0 ? 1550 : 1850)
   }
-  demoTimer = setTimeout(advance, 350)
+  demoTimer = setTimeout(advance, 900)
 }
 document.addEventListener(
   'pointerdown',
@@ -712,5 +718,7 @@ document.addEventListener(
   },
   true,
 )
-openPage(0, true)
-intro()
+const requested = Number(new URLSearchParams(location.search).get('chapter'))
+const first = Number.isInteger(requested) && requested > 0 && requested <= lessons.length ? requested - 1 : 0
+openPage(first, true)
+if (!first) intro()

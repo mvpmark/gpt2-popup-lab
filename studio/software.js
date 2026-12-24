@@ -133,13 +133,33 @@ export function software(canvas) {
       pixels = image.data
       depth = new Float32Array(w * h)
     },
-    render(scene, camera) {
+    render(scene, camera, raised = 1) {
       pixels.fill(0)
       depth.fill(0)
       scene.updateMatrixWorld()
       camera.updateMatrixWorld()
       pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       scene.traverseVisible(draw)
+      for (let i = w; i < depth.length - w; i++) {
+        const z = depth[i],
+          k = i * 4
+        if (!z || pixels[k + 3] < 245) {
+          pixels[k + 3] *= raised
+          continue
+        }
+        const edge =
+          Math.max(
+            Math.abs(depth[i - 1] + depth[i + 1] - 2 * z),
+            Math.abs(depth[i - w] + depth[i + w] - 2 * z),
+          ) >
+          0.17 * z * z
+        const light = (pixels[k] + 2 * pixels[k + 1] + pixels[k + 2]) / 4
+        const value = light < 42 ? 41 : Math.min(247, 143 + light * 0.6)
+        for (let c = 0; c < 3; c++) {
+          const base = pixels[k + c] * raised + (value - c * 6) * (1 - raised)
+          pixels[k + c] = edge ? 31 + (base - 31) * 0.33 * raised : base
+        }
+      }
       out.putImageData(image, 0, 0)
     },
   }

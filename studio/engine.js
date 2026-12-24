@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { writer } from './writer.js'
 import { labs } from './labs.js'
+import { inkPass } from './ink.js'
 import { software } from './software.js'
 
 export const { PI, sin, cos } = Math
@@ -169,6 +170,11 @@ export function action(o, fn, name) {
   o.userData.hint = name
   return o
 }
+// A drag starts with a fresh closure so it can be safely cancelled or interrupted.
+export function pull(object, begin) {
+  object.userData.pull = begin
+  return object
+}
 export function shade(parent, x, y, z, w, d, alpha = 0.34) {
   const tex = texture(128, 128, (ctx) => {
     const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
@@ -209,12 +215,16 @@ const renderer = context
   ? new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true, preserveDrawingBuffer: true })
   : software(canvas)
 const ext = context?.getExtension('WEBGL_debug_renderer_info')
-const low = !context || /swiftshader|llvmpipe/i.test(ext ? context.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '')
+const low =
+  !context || /swiftshader|llvmpipe/i.test(ext ? context.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '')
+const renderInk = context
+  ? inkPass(renderer, low)
+  : (scene, camera, raised) => renderer.render(scene, camera, raised)
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(26, 1, 0.2, 80)
 const hemi = new T.HemisphereLight(0xfff8ea, 0xffe7cb, 1.52)
 const key = new T.DirectionalLight(0xfff2d8, 2.32)
-key.position.set(-5, 11, 7)
+key.position.set(-5, 14, 5)
 key.castShadow = true
 Object.assign(key.shadow.camera, { left: -6, right: 6, bottom: -6, top: 6, near: 0.1, far: 30 })
 key.shadow.mapSize.set(768, 768)
@@ -277,23 +287,79 @@ function size() {
   const w = holder.clientWidth,
     h = holder.clientHeight
   const density = !context
-    ? Math.min(1.65, 795 / w)
+    ? Math.min(1.55, 675 / w)
     : low
-      ? Math.min(1.18, 605 / w)
-      : Math.min(window.devicePixelRatio * 1.25, 2, 1050 / Math.max(w, h))
-  renderer.setSize(Math.round(w * density), Math.round(h * density), false)
+      ? Math.min(1.38, 732 / w)
+      : Math.min(window.devicePixelRatio * 1.68, 2.2, 1320 / Math.max(w, h))
+  const width = Math.round(w * density),
+    height = Math.round(h * density)
+  if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
   dirty = true
 }
 const resize = new ResizeObserver(size)
+let pageYaw = 0,
+  pagePitch = 0,
+  lift = 0,
+  destination = 1,
+  velocity = 0,
+  readyAt = 0
+const slider = document.querySelector('#elevation')
+const flatButton = document.querySelector('.flat')
+const raisedButton = document.querySelector('.raised')
+function setLift(value, exact = false) {
+  readyAt = 0
+  destination = value
+  velocity = 0
+  if (exact || paused) lift = value
+  dirty = true
+  shadow()
+}
+function rise(delay) {
+  lift = paused ? 1 : 0
+  destination = 1
+  velocity = 0
+  readyAt = clock + delay
+  epoch = readyAt
+  dirty = true
+  shadow()
+}
+function orbit(yaw, pitch) {
+  pageYaw = yaw
+  pagePitch = pitch
+  dirty = true
+}
+function shot(n) {
+  const base = view()
+  goal = { yaw: base.yaw + (n % 2 ? -0.43 : 0.32), tilt: base.tilt + (n % 2 ? 0.105 : -0.065), zoom: 1.025 }
+  dirty = true
+}
+// Invert the full quadrilateral, including Z rotation and perspective, in CSS pixels.
+// Each column of the homography maps a unit-square axis onto the tilted page.
+function coordinates(e) {
+  const [a, b, c, d] = [...holder.querySelectorAll('.limit')].map((el) => el.getBoundingClientRect())
+  const u = b.x - d.x,
+    v = c.x - d.x,
+    r = b.y - d.y,
+    s = c.y - d.y
+  const dx = a.x - b.x - c.x + d.x,
+    dy = a.y - b.y - c.y + d.y
+  const det = u * s - v * r
+  const g = (dx * s - v * dy) / det,
+    h = (u * dy - dx * r) / det
+  const x = e.clientX,
+    y = e.clientY
+  const ax = b.x - a.x + g * (b.x - x),
+    bx = c.x - a.x + h * (c.x - x)
+  const ay = b.y - a.y + g * (b.y - y),
+    by = c.y - a.y + h * (c.y - y)
+  const denom = ax * by - ay * bx
+  return { x: ((x - a.x) * by - (y - a.y) * bx) / denom, y: (ax * (y - a.y) - ay * (x - a.x)) / denom }
+}
 function pick(e) {
-  // Invert the perspective of the page before casting into the model.
-  const [tl, tr, bl, br] = [...holder.querySelectorAll('.limit')].map((el) => el.getBoundingClientRect())
-  const y = (e.clientY - tl.top) / (bl.top - tl.top)
-  const left = tl.left + (bl.left - tl.left) * y
-  const width = tr.left + (br.left - tr.left) * y - left
-  const pos = { x: ((e.clientX - left) / width) * 2 - 1, y: 1 - (2 * y * (br.left - bl.left)) / width }
+  const { x, y } = coordinates(e)
+  const pos = { x: x * 2 - 1, y: 1 - y * 2 }
   ray.setFromCamera(pos, camera)
   const hits = ray.intersectObject(model, true)
   for (const hit of hits) {
@@ -303,19 +369,34 @@ function pick(e) {
       if (o.userData.act) return o
       o = o.parent
     }
-    if (!hit.object.material.transparent) break
+    if (!hit.object.material.transparent) return model
   }
 }
 function hover(o) {
   over = o
-  canvas.style.cursor = o ? 'pointer' : 'grab'
+  canvas.style.cursor = o?.userData.act && !o.userData.pull ? 'pointer' : 'grab'
   if (prompt) prompt.textContent = o?.userData.hint || app?.hint || ''
   dirty = true
 }
 canvas.onpointerdown = (e) => {
   if (drag || e.button !== 0) return
+  const hit = pick(e)
+  if (
+    !hit &&
+    lift > 0.05 &&
+    !matchMedia('(max-width:1024px) and (orientation:portrait), (max-width:600px)').matches
+  ) {
+    e.onPaper = true
+    return
+  }
   canvas.setPointerCapture(e.pointerId)
-  drag = { x: e.clientX, y: e.clientY, id: e.pointerId, yaw, tilt, hit: pick(e) }
+  drag = { x: e.clientX, y: e.clientY, id: e.pointerId, yaw, tilt, hit, from: coordinates(e) }
+  if (lift < 0.05) {
+    setLift(1)
+    drag.opened = true
+  }
+  if (hit?.userData.pull && !drag.opened) drag.part = hit.userData.pull()
+  if (hit && !drag.opened) hover(hit)
   goal.yaw = yaw
   goal.tilt = tilt
   canvas.style.cursor = 'grabbing'
@@ -327,28 +408,39 @@ canvas.onpointermove = (e) => {
       dy = e.clientY - drag.y
     if (Math.hypot(dx, dy) > 4) drag.moved = true
     if (drag.moved) {
+      if (drag.part) {
+        const pos = coordinates(e)
+        const message = drag.part.move((pos.x - drag.from.x) * 9, (pos.y - drag.from.y) * 9)
+        if (message) prompt.textContent = message
+        dirty = true
+        shadow()
+        return
+      }
       goal.yaw = drag.yaw - (dx * 5.5) / canvas.clientWidth
       goal.tilt = clamp(drag.tilt + (dy * 3.2) / canvas.clientHeight, 0.11, 1.43)
       dirty = true
     }
   } else if (e.pointerType !== 'touch') {
-    const hit = pick(e)
+    const hit = lift === 0 ? null : pick(e)
     if (hit !== over) hover(hit)
   }
 }
 canvas.onpointerup = (e) => {
   if (e.pointerId !== drag?.id) return
   const o = drag.hit,
-    tap = !drag.moved
+    part = drag.part,
+    tap = !drag.moved && !drag.opened
   drag = null
   hover(null)
-  if (tap && o) {
+  if (part) part.end(!tap && e.type === 'pointerup')
+  if (tap && o?.userData.act) {
     o.userData.act()
     shadow()
     dirty = true
   }
 }
 canvas.onpointercancel = () => {
+  drag?.part?.end(false)
   drag = null
   hover(null)
 }
@@ -366,6 +458,7 @@ canvas.onkeydown = (e) => {
   } else if (e.key === 'Home') reset()
 }
 function reset() {
+  if (!app) return
   goal = view()
   goal.yaw += Math.round((yaw - goal.yaw) / TAU) * TAU
   dirty = true
@@ -410,7 +503,7 @@ function mount(el, n, state, callback) {
   goal = view()
   ;({ yaw, tilt, zoom } = goal)
   hover(null)
-  epoch = clock
+  rise(0.28)
   start = clock
   app.update(state, true)
   size()
@@ -424,30 +517,79 @@ function shadow() {
 }
 function update(state) {
   start = clock
+  if (lift < 0.1) setLift(1)
   app.update(state, false)
   hover(null)
   shadow()
   dirty = true
 }
 function draw(dt) {
-  const k = paused ? 1 : 1 - Math.exp(-dt * (drag ? 44 : 12))
+  const k = paused ? 1 : 1 - Math.exp(-dt * (drag ? 44 : 7))
   tilt += (goal.tilt - tilt) * k
   yaw += (goal.yaw - yaw) * k
   zoom += (goal.zoom - zoom) * k
-  const settled = paused || clock - epoch > 1.2
-  const pop = paused ? 1 : ease((clock - epoch) / 0.84)
-  canvas.style.opacity = String(0.23 + 0.77 * ease(pop * 2.8))
-  model.scale.y = 0.015 + 0.985 * pop + 0.055 * sin(pop * PI)
-  const t = tilt,
-    az = yaw
-  const height = app.height ?? 2.3
-  const d = ((app.dist ?? 19) / zoom) * Math.max(1, 1 / camera.aspect)
-  camera.position.set(sin(az) * cos(t) * d, height + sin(t) * d, cos(az) * cos(t) * d)
-  camera.lookAt(0, height, 0)
-  app.frame?.(Math.max(0, clock - epoch), paused ? 10 : clock - start, over, paused, dt)
-  if (!settled || clock - start < 1.35 || (!low && (current === 0 || current === 2))) shadow()
-  renderer.render(scene, camera)
+  if (readyAt <= clock || paused) {
+    if (paused) lift = destination
+    // Damped spring motion with a small overshoot at the end of the fold.
+    for (let left = dt; left > 0; left -= 1 / 120) {
+      const h = Math.min(left, 1 / 120)
+      velocity += ((destination - lift) * 68 - velocity * 12) * h
+      lift += velocity * h
+    }
+    if (Math.abs(lift - destination) < 0.0005 && Math.abs(velocity) < 0.01) {
+      lift = destination
+      velocity = 0
+    }
+  }
+  if (!drag && !over) {
+    const msg = lift < 0.06 && destination === 0 ? '点一下插图，让它从纸面立起来' : app.hint
+    if (prompt.textContent !== msg) prompt.textContent = msg
+  }
+  const progress = clamp(lift)
+  const pct = Math.round(progress * 100)
+  if (+slider.value !== pct) slider.value = pct
+  if (flatButton.ariaPressed !== String(pct === 0)) flatButton.ariaPressed = pct === 0
+  if (raisedButton.ariaPressed !== String(pct === 100)) raisedButton.ariaPressed = pct === 100
+  const printed = lift === 0 && destination === 0
+  app.frame?.(Math.max(0, clock - epoch), paused ? 10 : clock - start, over, paused || printed, dt, progress)
+  const moving = lift !== destination
+  if (moving || clock - start < 1.35 || (!low && (current === 0 || current === 2))) shadow()
+  project(progress)
+  renderInk(scene, camera, progress)
   dirty = false
+}
+function project(progress) {
+  const pop = ease(progress),
+    unfolding = sin(pop * PI)
+  // The paper starts as an almost parallel ink projection. As it rises, its
+  // perspective, foreshortening, depth, and shadows converge on the reading view.
+  const t = clamp((1 - pop) * 0.46 + pop * (tilt - pagePitch * 0.79) + unfolding * 0.18, 0.105, 1.44)
+  const az = (yaw - pageYaw * 0.79) * pop - 0.42 * unfolding
+  const height = app.height ?? 2.3
+  const fullDist = (app.dist ?? 19) * Math.max(1, 1 / camera.aspect)
+  const d = fullDist * (1 + 0.97 * (1 - pop))
+  camera.fov =
+    (2 *
+      Math.atan(
+        (((Math.tan((13 * PI) / 180) * fullDist) / d) * (1 + 0.15 * (1 - pop))) / (1 + (zoom - 1) * pop),
+      ) *
+      180) /
+    PI
+  camera.updateProjectionMatrix()
+  model.scale.y = 0.79 + 0.21 * pop + 0.06 * unfolding
+  // Every assembly is hinged at its footprint. The front comes up a moment
+  // before the rear, leaving the contact shadow at the crease.
+  model.rotation.x = -0.17 * unfolding
+  model.position.y = 0.38 * unfolding
+  const center = height * model.scale.y + model.position.y
+  camera.position.set(sin(az) * cos(t) * d, center + sin(t) * d, cos(az) * cos(t) * d)
+  camera.lookAt(0, center, 0)
+}
+function printImage() {
+  project(0)
+  renderInk(scene, camera, 0)
+  dirty = true
+  return canvas
 }
 function loop(now) {
   requestAnimationFrame(loop)
@@ -455,8 +597,8 @@ function loop(now) {
     last = now
     return
   }
-  const dt = Math.min((now - last) / 1000, 0.24)
-  if (!dirty && (paused || dt < 1 / 65)) return
+  const dt = Math.min((now - last) / 1000, 0.48)
+  if (!dirty && (paused || (lift === 0 && destination === 0) || dt < 1 / (low ? 32 : 65))) return
   last = now
   if (!paused) clock += dt
   draw(dt)
@@ -472,10 +614,11 @@ window.studio = {
     paused = false
     updateButtons()
   },
-  rise(delay) {
-    epoch = clock + delay
-    dirty = true
-  },
+  rise,
+  orbit,
+  shot,
+  print: printImage,
+  lift: setLift,
   backend: context ? 'WebGL 2' : 'CPU',
   get chapter() {
     return current

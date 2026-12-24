@@ -28,6 +28,7 @@ import {
   stone,
   blue,
   action,
+  pull,
   shade,
   release,
 } from './engine.js'
@@ -186,24 +187,42 @@ const tower = create(
         () => {
           lift = lift === j ? -1 : j
         },
-        '第 ' + (j * 3 + 1) + '–' + (j * 3 + 3) + ' 层 · 点击抽出或放回',
+        '第 ' + (j * 3 + 1) + '–' + (j * 3 + 3) + ' 层 · 向外拖动抽出',
       )
-      return { layer, surf, lamp, offset: 0 }
+      pull(layer, () => {
+        const start = layer.position.z
+        let z = start
+        return {
+          move(x, y) {
+            z = clamp(start + y * 1.45 - x * 0.75, 0, 1.8)
+            sliding = { j, z }
+            return '第 ' + (j * 3 + 1) + '–' + (j * 3 + 3) + ' 层 · ' + (z > 0.56 ? '松手抽出' : '松手放回')
+          },
+          end(commit) {
+            sliding = null
+            if (commit) lift = z > 0.56 ? j : -1
+          },
+        }
+      })
+      return { layer, surf, lamp }
     })
-    let lift = -1
+    let lift = -1,
+      sliding = null
     run((t, u, h, paused) => {
       const active = Math.min(n - 1, Math.floor(((t * 0.31) % 1) * n))
       blocks.forEach(({ layer, surf, lamp }, j) => {
         layer.position.y =
           1.12 + j * gap - (1 - ease((u - j * 0.019) * 2.28)) * (j * gap) + 0.048 * sin(t * 2 - j * 0.36)
-        layer.position.z +=
-          ((lift === j ? 1.15 : h === layer ? 0.19 : 0) - layer.position.z) * (paused ? 1 : 0.21)
+        if (sliding?.j === j) layer.position.z = sliding.z
+        else
+          layer.position.z +=
+            ((lift === j ? 1.15 : h === layer ? 0.19 : 0) - layer.position.z) * (paused ? 1 : 0.21)
         surf.material = mat(j === lift || h === layer ? red : j === active ? mint : j % 2 ? deep : green)
         lamp.material = mat(active === j ? gold : red)
       })
     })
   },
-  { height: 2.9, dist: 20, tilt: 0.38, yaw: 0.52, hint: '每块代表 3 层 · 点击抽出，再点放回' },
+  { height: 2.9, dist: 20, tilt: 0.38, yaw: 0.52, hint: '每块代表 3 层 · 向外拖动抽出，点按放回' },
 )
 
 const mask = create(
@@ -284,7 +303,16 @@ const attention = create(
         [x * 0.89, 3.48, -0.41],
         [0, 4.68, -0.81],
       ]
-      run(flow(p, pos === 2 ? path : path.reverse(), i === 0 ? red : brass, 0.025 + w * 0.00145, 0.56, i * 0.23))
+      run(
+        flow(
+          p,
+          pos === 2 ? path : path.reverse(),
+          i === 0 ? red : brass,
+          0.025 + w * 0.00145,
+          0.56,
+          i * 0.23,
+        ),
+      )
       if (pos) tile(p, x, 3.44, 0.15, 1.07, 0.595, w + '%', i === 0 ? gold : ivory, 0.407, 0.16)
       rod(p, [x, 1.45, 1.1], [x, 2.075, 0], 0.079, brass)
       run((t, u, h) => {
@@ -374,7 +402,11 @@ const feed = create(
     ;[4, 12, 4, 4].forEach((count, j) => {
       const y = 1.28 + j * 1.254,
         z = 0.92 - j * 0.58
-      const layer = connect(group(p, 0, y, z), j, ['查看输入', '查看非线性激活', '查看投影', '查看残差相加'][j])
+      const layer = connect(
+        group(p, 0, y, z),
+        j,
+        ['查看输入', '查看非线性激活', '查看投影', '查看残差相加'][j],
+      )
       coords.push(
         all(count, count === 4 ? 0.64 : 0.395, (i, x) => {
           const node = ball(layer, x, 0, 0, count === 4 ? 0.221 : 0.174, pos === j ? red : green)
@@ -434,6 +466,10 @@ const sampler = create(
     const names = ['mat', 'floor', 'chair', 'rug', 'bed']
     const sum = scores.slice(0, pos).reduce((a, b) => a + b)
     plinth(p, 7.48, 3.99, 'TOP - K   /   ' + pos)
+    const glint = new T.MeshBasicMaterial({ color: 0xfff8df })
+    const lightInk = new T.MeshBasicMaterial({ color: 0x83978d })
+    const lit = new T.MeshBasicMaterial({ color: 0xffba34 })
+    const fill = 3.46
     all(5, 1.335, (j, x) => {
       const value = j < pos ? scores[j] / sum : 0,
         active = mode === j + 1
@@ -453,13 +489,43 @@ const sampler = create(
       const radius = 0.46
       cyl(station, 0, 0.96, 0, 0.576, 0.24, brass)
       cyl(station, 0, 1.1, 0, 0.532, 0.125, deep)
-      const bar = cyl(station, 0, 1.12, 0, radius, 1, active ? red : green)
-      const cap = cyl(station, 0, 1.12, 0, 0.489, 0.092, brass)
-      const score = tile(
+      // A brass measuring rack with a graduated sight glass per candidate.
+      const liquid = group(station, 0, 1.12, 0)
+      const surface = group(station, 0, 1.12, 0)
+      cyl(liquid, 0, 0.5, 0, radius, 1, active ? 0xe97321 : 0x32aba0)
+      cyl(surface, 0, 0, 0, radius, 0.042, active ? lit : mint)
+      ring(surface, 0, 0.02, 0, radius, 0.022, glint).rotation.x = PI / 2
+      const bubbles = []
+      if (value)
+        for (let i = 0; i < 6; i++) {
+          const a = i * 2.4
+          const bubble = ball(
+            liquid,
+            0.364 * sin(a),
+            i / 6,
+            0.364 * cos(a),
+            0.036 + (i % 3) * 0.008,
+            active ? glint : mint,
+          )
+          bubbles.push(bubble)
+        }
+      for (const s of [-1, 1]) {
+        rod(station, [s * 0.49, 1.12, 0], [s * 0.49, 1.12 + fill, 0], 0.021, lightInk)
+        rod(station, [s * 0.31, 1.18, 0.39], [s * 0.31, 1.04 + fill, 0.39], 0.017, glint)
+      }
+      for (let k = 1; k < 10; k++) {
+        const y = 1.12 + (fill * k) / 10
+        rod(station, [-0.326, y, 0.39], [k === 5 ? -0.09 : -0.19, y, 0.47], 0.013, ink, 6)
+      }
+      cyl(station, 0, 1.13 + fill, 0, 0.529, 0.131, brass)
+      cyl(station, 0, 1.226 + fill, 0, 0.48, 0.074, deep)
+      cyl(station, 0, 1.41 + fill, 0, 0.062, 0.38, brass)
+      const socket = bulb(station, 0, 1.56 + fill, 0, active ? lit : value ? mint : ink, 0.128)
+      tile(
         station,
         0,
-        1.6,
-        0,
+        1.24 + fill,
+        0.605,
         1.13,
         0.58,
         Number((value * 100).toFixed(1)) + '%',
@@ -467,23 +533,46 @@ const sampler = create(
         0.385,
         0.18,
       )
-      run((t, u, h) => {
-        const rise = 0.12 + value * 3.77 * ease(u * 2.12 - j * 0.037)
-        bar.scale.y = rise
-        bar.position.y = 1.12 + rise / 2
-        cap.position.y = 1.12 + rise
-        score.position.y = 1.59 + rise
+      run((t, u, h, paused) => {
+        const ramp = ease(u * 1.9 - j * 0.04)
+        const rise = Math.max(0.02, value * fill * ramp)
+        liquid.visible = surface.visible = value > 0
+        liquid.scale.y = rise
+        surface.position.y = 1.12 + rise
+        surface.rotation.z = paused ? 0 : sin(8 * u + j) * 0.165 * Math.exp(-1.9 * u)
+        for (let i = 0; i < bubbles.length; i++) {
+          const b = bubbles[i]
+          b.position.y = ((t * 0.36 + i * 0.173) % 1) * 0.84 + 0.06
+          b.position.z = 0.424 + sin(i + t * 2) * 0.03
+          b.position.x = sin(i * 1.56 + t * 0.77) * 0.2
+          b.scale.y = b.scale.x / rise
+        }
+        if (active) socket.scale.setScalar(0.14 + 0.04 * sin(t * 7))
         key.position.y = 1.173 + (h === station ? 0.127 : 0) + (active ? 0.05 * sin(4 * t) : 0)
       })
     })
-    const handle = connect(group(p, 3.41, 1.17, -1.28), -1, '拉动手柄 · 随机取词')
-    rod(handle, [0, 0, 0], [0, 1.43, 0], 0.067, brass)
-    ball(handle, 0, 1.47, 0, 0.256, red)
+    const handle = connect(group(p, 3.55, 1.17, 0.15), -1, '拉动手柄 · 随机取词')
+    let pulling = 0
+    pull(handle, () => ({
+      move(x, y) {
+        pulling = clamp(y / 1.08)
+        return pulling > 0.56 ? '松手抽取一个词' : '向下拉动红色手柄'
+      },
+      end(commit) {
+        const draw = commit && pulling > 0.56
+        pulling = 0
+        if (draw) handle.userData.act()
+      },
+    }))
+    rod(handle, [0, 0, 0], [0, 1.43, 0], 0.077, brass)
+    ball(handle, 0, 1.47, 0, 0.316, red)
     run((t, u, h) => {
-      handle.rotation.x = 0.17 + (mode ? 0.81 * sin(PI * clamp(u * 2)) : 0) + (h === handle ? 0.24 : 0)
+      handle.rotation.x = pulling
+        ? 0.17 + pulling * 1.26
+        : 0.17 + (mode ? 0.81 * sin(PI * clamp(u * 2)) : 0) + (h === handle ? 0.24 : 0)
     })
   },
-  { height: 2.48, tilt: 0.3, yaw: 0.125, dist: 20, hint: '点词键调节 k · 点红色手柄抽词' },
+  { height: 2.55, tilt: 0.3, yaw: 0.125, dist: 20.6, hint: '点词键调节 k · 下拉红色手柄抽词' },
 )
 
 const cache = create(
@@ -495,7 +584,17 @@ const cache = create(
     all(5, 1.246, (i, x) => {
       const filled = i <= pos,
         active = i === pos
-      const g = tile(rack, x, 1.236, 1.58, 1.126, 0.733, words[i], active ? gold : filled ? ivory : stone, 0.493)
+      const g = tile(
+        rack,
+        x,
+        1.236,
+        1.58,
+        1.126,
+        0.733,
+        words[i],
+        active ? gold : filled ? ivory : stone,
+        0.493,
+      )
       g.rotation.x = -0.57
       for (const j of [0, 1]) {
         const unit = tile(

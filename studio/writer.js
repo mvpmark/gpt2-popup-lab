@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {
   PI,
+  mat,
   sin,
   cos,
   group,
@@ -21,6 +22,7 @@ import {
   ivory,
   red,
   action,
+  pull,
   shade,
   texture,
   release,
@@ -30,8 +32,8 @@ import {
 
 // A portable typewriter, with separate carriage, platen, type bars and key mechanisms.
 export function writer(root, choose) {
-  const paint = 0x087873,
-    trim = 0x084543,
+  const paint = 0xc3d8ca,
+    trim = 0x124f4c,
     silver = 0xa9b2a8
   const body = group(root),
     rows = [],
@@ -116,7 +118,21 @@ export function writer(root, choose) {
   rod(arm, [0, 0, 0.16], [-0.3, 0.48, 0.52], 0.048, gold)
   rod(arm, [-0.3, 0.48, 0.52], [-0.46, 0.57, 1.72], 0.056, brass)
   box(arm, -0.46, 0.57, 1.72, 0.62, 0.116, 0.27, black, 0.05).rotation.y = 0.22
-  action(arm, () => choose(-1), '拨动回车杆 · 重新开始')
+  action(arm, () => choose(-1), '向右推回车杆 · 重新开始')
+  let pushing = 0,
+    feeding = 0,
+    feedTarget = 0
+  pull(arm, () => ({
+    move(x) {
+      pushing = clamp(x / 1.18)
+      return pushing > 0.58 ? '松手重新开始' : '向右推回车杆'
+    },
+    end(commit) {
+      const restart = commit && pushing > 0.58
+      pushing = 0
+      if (restart) choose(-1)
+    },
+  }))
 
   // Bend the sheet continuously around the roller rather than translating a flat image.
   const sheet = new T.PlaneGeometry(4.85, 3.52, 18, 28)
@@ -221,13 +237,25 @@ export function writer(root, choose) {
     }
     paperMap.needsUpdate = true
   }
-  action(paper, () => choose(3), '点击纸张 · 按概率取词')
+  action(paper, () => choose(3), '向上拉纸张 · 按概率取词')
+  const original = a.array.slice()
+  pull(paper, () => ({
+    move(x, y) {
+      feedTarget = clamp(-y / 0.98)
+      return feedTarget > 0.55 ? '松手抽取下一个词' : '向上拉纸张，带动滚筒'
+    },
+    end(commit) {
+      const advance = commit && feedTarget > 0.55
+      feedTarget = 0
+      if (advance) choose(3)
+    },
+  }))
   const app = {
     height: 2.68,
-    dist: 19.2,
+    dist: 19.65,
     yaw: 0.305,
     tilt: 0.425,
-    hint: '拖动旋转 · 点按词键续写',
+    hint: '上拉纸张抽词 · 点词键续写 · 拖动机身旋转',
     update(s) {
       state = s
       prev = typed
@@ -239,7 +267,26 @@ export function writer(root, choose) {
         action(obj.g, () => choose(s.options ? i : -1), s.options ? '打出 ' + word : '重新开始')
       }
     },
-    frame(t, elapsed, over, paused) {
+    frame(t, elapsed, over, paused, dt, pop) {
+      const old = feeding
+      feeding += (feedTarget - feeding) * (paused ? 1 : 1 - Math.exp(-dt * (feedTarget ? 48 : 14)))
+      if (Math.abs(feeding - feedTarget) < 0.001) feeding = feedTarget
+      if (feeding !== old) {
+        for (let i = 0; i < a.count; i++) {
+          const u = original[3 * i + 1]
+          a.setY(i, u + feeding * 0.55 * clamp(u / 1.75))
+          a.setZ(i, original[3 * i + 2] - feeding * 0.18 * clamp(u / 2.2))
+        }
+        a.needsUpdate = true
+        sheet.computeVertexNormals()
+        sheet.computeBoundingSphere()
+      }
+      paper.rotation.x = -(1 - pop) * 0.085
+      paper.scale.y = 1 - 0.1 * (1 - pop)
+      // Tilt the carriage independently as the key bed unfolds.
+      carriage.rotation.x = -0.24 * sin(pop * PI)
+      body.position.y = 0.1 * sin(pop * PI)
+
       const auto = !paused && !over
       const n = paused ? next.length : Math.floor(elapsed * 8)
       typed = next.slice(0, prev.length + n)
@@ -251,16 +298,17 @@ export function writer(root, choose) {
       for (let j = 0; j < bars.length; j++) bars[j].rotation.x = j === idx ? stroke * 0.41 : 0
       const cur = next.charAt(typed.length).toUpperCase()
       keys.forEach(({ g, y, l }) => (g.position.y = y - (cur === l ? stroke * 0.13 : over === g ? 0.055 : 0)))
-      carriage.position.x = (next ? (-0.39 * (typed.length % 17)) / 17 : 0) + stroke * 0.025
-      arm.rotation.x = over === arm ? 0.28 : 0
+      carriage.position.x = (next ? (-0.39 * (typed.length % 17)) / 17 : 0) + stroke * 0.025 + 0.44 * pushing
+      arm.rotation.x = over === arm ? 0.16 : 0
+      arm.rotation.y = pushing * 0.61
       for (const [i, { g, cap }] of rows.entries()) {
         const hover = g === over
-        g.position.y = 1.064 + (hover ? 0.066 : 0) - (state.last === i ? 0.147 * sin(PI * clamp(elapsed * 4)) : 0)
+        g.position.y =
+          1.064 + (hover ? 0.066 : 0) - (state.last === i ? 0.147 * sin(PI * clamp(elapsed * 4)) : 0)
         cap.material = mat(hover ? gold : ivory)
       }
-      if (auto) body.rotation.y += (0.078 * sin(0.9 * t) - body.rotation.y) * 0.2
+      if (auto) body.rotation.y += (0.056 * sin(0.9 * t) * pop - body.rotation.y) * 0.2
     },
   }
   return app
 }
-import { mat } from './engine.js'
